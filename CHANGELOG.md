@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.9
+
+### Fixes
+
+* let less of the other side's echo through on calls over speakers
+
+### Dependencies
+
+* update dependencies
+
 ## 0.1.8
 
 ### Features
