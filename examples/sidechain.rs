@@ -99,12 +99,14 @@ fn seconds(arg: &str) -> Result<Range<f32>, String> {
 ///   0.1/0.3),
 /// - `ep=`: the echo path's default gain (1), which scales its estimate of the echo everywhere.
 ///
-/// Presets: `chain` (the chain's, [`echo::aec3_config`]: `lf=6/8+hf=2/4+enr=1`), `detect`
-/// (`enr=1+snr=10+trigger=6+hold=100`), `transparent` (`lf=3/4+hf=1/2`), `nearend` (both).
+/// Presets: `chain` (the chain's, [`echo::aec3_config`]), `tuned` (`lf=6/8+hf=2/4+enr=1`, the
+/// chain's from 2026-11-07 to 2026-12-09), `detect` (`enr=1+snr=10+trigger=6+hold=100`),
+/// `transparent` (`lf=3/4+hf=1/2`), `nearend` (both).
 fn aec3(tuning: &str) -> Result<Option<EchoCanceller3Config>> {
     let tuning = match tuning {
         "default" => return Ok(None),
         "chain" => return Ok(Some(echo::aec3_config())),
+        "tuned" => "lf=6/8+hf=2/4+enr=1",
         "detect" => "enr=1+snr=10+trigger=6+hold=100",
         "transparent" => "lf=3/4+hf=1/2",
         "nearend" => "enr=1+snr=10+trigger=6+hold=100+lf=3/4+hf=1/2",

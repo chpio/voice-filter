@@ -23,7 +23,7 @@ use crate::{FRAME_LEN, SAMPLE_RATE};
 /// stages after it do that. It runs first, so the other stages don't take the echo for speech.
 ///
 /// While you talk into the playback, AEC3's suppressor turns down the voice with what's left of
-/// the echo, less so as tuned ([`aec3_config`]). It also hands the noise suppression the
+/// the echo ([`aec3_config`]). It also hands the noise suppression the
 /// microphone as it was (a [`Sidechain`]) and whether the speakers play: with Voice Protection
 /// above 0 (off by default), while they do and you talk, the noise suppression applies its gains
 /// partly to the raw microphone (music it removes by itself; while you're silent the echo
@@ -46,21 +46,14 @@ pub struct Echo {
     idle: usize,
 }
 
-/// AEC3's configuration in the chain: its defaults, but while you talk into the playback it takes
-/// you for dominant sooner (an echo-to-near-end ratio below 1 instead of 0.25) and then suppresses
-/// less (it leaves the low bands alone up to a ratio of 6 instead of 1.09, the high ones up to 2
-/// instead of 0.1, suppressing fully above 8 and 4): in double talk built from recordings it kept
-/// 1.3–5.3 dB more of the voice, with the echo alone as before (`docs/measurements.md`, "AEC3
-/// tuning in double talk").
+/// AEC3's configuration in the chain: its defaults. A tuning that takes you for dominant sooner
+/// and then suppresses less (`lf=6/8+hf=2/4+enr=1` in `examples/sidechain.rs`) kept more of the
+/// voice in double talk built from recordings, but on real calls over a Bluetooth speaker it let
+/// 9–15 dB more of the echo through while only the other side talked, heard as choppy remains of
+/// their voice (`docs/measurements.md`, "AEC3 tuning in double talk" and "AEC3 on calls over a
+/// Bluetooth speaker").
 pub fn aec3_config() -> EchoCanceller3Config {
-    let mut config = EchoCanceller3Config::default();
-    config.suppressor.dominant_nearend_detection.enr_threshold = 1.;
-    let nearend = &mut config.suppressor.nearend_tuning;
-    nearend.mask_lf.enr_transparent = 6.;
-    nearend.mask_lf.enr_suppress = 8.;
-    nearend.mask_hf.enr_transparent = 2.;
-    nearend.mask_hf.enr_suppress = 4.;
-    config
+    EchoCanceller3Config::default()
 }
 
 /// Below this level (dBFS) a frame of the reference counts as silent.
@@ -190,7 +183,7 @@ impl EchoStatus {
 const REFERENCE_CAPACITY: usize = 16384;
 
 impl Echo {
-    /// The stage and the reference to feed it with, AEC3 tuned by [`aec3_config`].
+    /// The stage and the reference to feed it with, AEC3 configured by [`aec3_config`].
     pub fn new() -> (Self, Reference) {
         Self::with_aec3(Some(aec3_config()))
     }

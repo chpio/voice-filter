@@ -7,7 +7,8 @@ were measured, so they can be repeated. The decisions themselves are in the [con
 [Low-latency variant](#low-latency-variant) · [High-pass and input level](#high-pass-and-input-level)
 · [Zero mask](#zero-mask) · [Expander level](#expander-level-by-the-noise-floor) ·
 [Steady tones](#steady-tones) · [Quantum](#quantum) ·
-[AEC3 tuning](#aec3-tuning-in-double-talk) · [Open](#open)
+[AEC3 tuning](#aec3-tuning-in-double-talk) ·
+[AEC3 on Bluetooth calls](#aec3-on-calls-over-a-bluetooth-speaker) · [Open](#open)
 
 ## Method
 
@@ -482,7 +483,53 @@ against it), all as in the concept's [Double talk](concept.md#double-talk-the-ec
   instead of 8.0 dB, music 16.1 instead of 10.7 dB with another section and level), measured with
   sonora 0.2.0 on other sections; not compared on the same ones.
 - Not listened to yet; a double talk built from two takes, not a real one.
-- Hence the chain runs AEC3 tuned so (`echo::aec3_config`), Voice Protection at 0 % by default.
+- Hence the chain ran AEC3 tuned so (`echo::aec3_config`), Voice Protection at 0 % by default,
+  until real calls showed the echo it lets through ([below](#aec3-on-calls-over-a-bluetooth-speaker)).
+
+## AEC3 on calls over a Bluetooth speaker
+
+Two real calls (2026-12-09, `voice-filter-data`, `recordings/2026-12-09-three-mics-bluetooth` and
+`-2`): the other side over a Bluetooth speaker, the Razer at half a metre; on the second the other
+side heard their echo, with the chain running live on the Razer (the reference the default output,
+the delay shown about 220 ms). Offline with `examples/batch.rs --reference-dir`, a section of 6 min
+of each: the first call's 2:00–8:00 with the speaker at arm's length to the right (*near*), the
+second's 15:00–21:00 to the left at 1–1.5 m with the laptop in between (*left*). The tracks of a
+recording drift apart in steps (up to 1.2 s over 94 min), so each section's reference was lined up
+by cross-correlation (GCC-PHAT) and shifted to lie 300 ms ahead of the echo, as live.
+
+The frames (85 ms) were sorted by a linear estimate of the echo from the reference (a Wiener filter
+per bin over blocks of 10 s; over minutes the drift of the Bluetooth path loses the phase): *far*,
+only the other side talks (the estimate at least as loud as the rest), *near*, only you (the
+reference in its quietest 15 %). *Echo* is the output minus the input on far frames against the
+same on near frames (dB, lower is better), *voice* the output minus the input on near frames (the
+AGC's gain, about 24 dB for the Razer at that distance).
+
+| Variant                                   | Echo, near | Echo, left | Voice, near | Voice, left |
+| ----------------------------------------- | ---------: | ---------: | ----------: | ----------: |
+| no reference                              |       +7.0 |       +5.8 |        11.6 |        18.6 |
+| tuned (`lf=6/8+hf=2/4+enr=1`), until now  |      −24.3 |      −23.0 |        11.5 |        18.1 |
+| AEC3's defaults                           |      −32.8 |      −38.4 |        11.4 |        18.2 |
+| `enr=1` only                              |      −31.9 |      −25.2 |        11.4 |        18.2 |
+| `lf=6/8+hf=2/4` only                      |      −26.0 |      −39.6 |        11.4 |        18.2 |
+
+- AEC3's defaults take 9 and 15 dB more off the echo than the tuning, the voice alone unchanged.
+  Listened to (the left section, tuned against defaults): choppy remains of the other side's voice
+  with the tuning, still there but quieter with the defaults.
+- Which of the two settings lets the echo through differs by section; the left one has only 85 far
+  frames (7 s), the near one 1391 (2 min). Both together are the worst on both.
+- In double talk (frames with both, which mix the voice and what's left of the echo) the defaults
+  come out 1.6 and 1.7 dB lower: the voice they cost there, as measured on built double talk
+  [above](#aec3-tuning-in-double-talk), isn't separable here.
+- The delay doesn't matter: the reference 20, 100, 200, 300 or 500 ms ahead of the echo gave the
+  same within the noise of the sections; lined up exactly (0 ms) about 5 dB less came off, AEC3
+  needs the echo after the reference.
+- Not the AGC: its gain stays at about 24 dB on both sections and doesn't rise while only the other
+  side talks (`trace --interval 0.5`). A lower maximum (15 dB) took 4–5 dB more off the echo only
+  because the expander then closes on it, with the voice 1–5 dB short of the target. The
+  expander's `level` (−40 to −30 dBFS) and `threshold` (6) changed nothing: DeepFilterNet3 hears
+  the echo as speech, which it is.
+- The built-in microphone couldn't be sorted so (its noise is too close to the echo).
+- Hence the chain runs AEC3 with its defaults again, Voice Protection still at 0 %.
 
 ## Open
 
