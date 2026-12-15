@@ -31,7 +31,7 @@ timings = []
 
 [dependencies]
 anyhow = "1"
-itertools = "0.15"
+itertools = "0.16"
 log = "0.4"
 ndarray = "0.17"
 num-complex = "0.4"
