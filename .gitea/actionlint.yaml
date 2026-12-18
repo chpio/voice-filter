@@ -1,0 +1,5 @@
+# Passed with -config-file in ci.yaml, actionlint only looks in .github on its own.
+self-hosted-runner:
+  # pod template of the Gitea runner for big builds (more memory)
+  labels:
+    - large

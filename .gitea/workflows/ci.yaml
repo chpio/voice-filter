@@ -28,12 +28,13 @@ jobs:
         run: typos
       # both only look into .github/workflows on their own
       - if: ${{ !cancelled() }}
-        run: actionlint .gitea/workflows/*.yaml
+        run: actionlint -config-file .gitea/actionlint.yaml .gitea/workflows/*.yaml
       - if: ${{ !cancelled() }}
         run: zizmor --offline .gitea/workflows/*.yaml
 
   test:
-    runs-on: ubuntu-latest
+    # `large`: the runner's pod template for big builds (more memory), the build needs up to 10 GiB
+    runs-on: [ubuntu-latest, large]
     # built in the git/images repo: ci-rust plus the dev files of PipeWire, GTK 4 and libadwaita
     # and libclang for bindgen, which the build needs
     # The image runs rustc through sccache. Its storage (SCCACHE_REDIS_ENDPOINT and
