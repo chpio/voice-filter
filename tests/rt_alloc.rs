@@ -114,6 +114,11 @@ fn run_chain(passes: usize) -> Vec<PoolStats> {
         .collect()
 }
 
+/// How far the bytes in use may differ between two passes: tract keeps freed buffers per thread for
+/// its next run (`tract_data::buffer_cache`), and which ones it holds at the end of a pass varies by
+/// a few KB. A leak of 21 bytes per frame exceeds it over the 400 frames of two passes.
+const CACHE_JITTER: usize = 8 << 10;
+
 /// The chain allocates per frame (tract runs the model, see `rt_alloc`): in the audio path all of
 /// it comes from the pool and goes back to it, so after the first pass the pool doesn't grow.
 #[test]
@@ -128,7 +133,11 @@ fn the_chain_runs_on_the_pool() {
         assert_eq!(pass.outside, before.outside, "{pass:?}");
         assert!(pass.peak < POOL_SIZE / 2, "{pass:?}");
     }
-    assert_eq!(stats[2].used, stats[1].used);
+    assert_eq!(stats[2].peak, stats[0].peak);
+    assert!(
+        stats[2].used.abs_diff(stats[0].used) < CACHE_JITTER,
+        "{stats:?}"
+    );
     // all of it is back in the pool, the thread-locals too
     assert_eq!(ALLOC.stats().used, before.used);
 }
