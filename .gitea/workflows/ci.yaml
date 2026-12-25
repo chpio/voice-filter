@@ -109,6 +109,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+          # not the workspace itself, so the temp dirs next to it aren't inside of the repo
+          path: repo
+      # What the job writes (over 1 GB) goes into the workspace, which the runner keeps in RAM, /tmp
+      # would be on its disk. The dirs are next to the checkout, not in it: release-plz copies the
+      # repo to $TMPDIR, which would copy itself then, and cargo could take the crates unpacked
+      # there for part of the repo's workspace.
+      - run: mkdir -p "$GITHUB_WORKSPACE/tmp"
       # Release-plz pushes the PR branch with git, from a copy of the repo in a temp dir, which
       # doesn't get the credentials checkout persists (they're only included for the checkout's
       # path). So git gets the token from the environment through a credential helper, it doesn't
@@ -117,10 +124,12 @@ jobs:
           # shellcheck disable=SC2016 # expanded by the shell git runs the helper in
           git config --global credential.helper '!f() { echo username=x-access-token; echo "password=$GIT_TOKEN"; }; f'
           release-plz release-pr --forge gitea
+        working-directory: repo
         env:
+          TMPDIR: ${{ github.workspace }}/tmp
           # past the registry proxy like in the release job, its cached index wouldn't have the
           # version that job just released yet
-          CARGO_HOME: /tmp/cargo-home
+          CARGO_HOME: ${{ github.workspace }}/cargo-home
           GIT_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
           # the release commit is made with git, which needs an identity
           GIT_AUTHOR_NAME: release-plz
