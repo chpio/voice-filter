@@ -105,8 +105,6 @@ jobs:
     # the crates, so the image of the test job
     container: ${{ vars.DOCKER_REGISTRY }}/git/ci-rust-pw:latest # zizmor: ignore[unpinned-images]
     steps:
-      # TODO: temporary, with the sampling below: finds what the job still writes to the disk
-      - run: touch "$GITHUB_WORKSPACE/disk-start"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -125,30 +123,6 @@ jobs:
       - run: |
           # shellcheck disable=SC2016 # expanded by the shell git runs the helper in
           git config --global credential.helper '!f() { echo username=x-access-token; echo "password=$GIT_TOKEN"; }; f'
-          # TODO: temporary. Every 2 s lists the files on the container's disk (-xdev: without the
-          # volumes in RAM) changed since the job started, so it also sees what gets deleted again,
-          # and prints the largest list at the end.
-          disk="$GITHUB_WORKSPACE/disk"
-          (
-            max=-1
-            while true; do
-              find / -xdev -type f -newercm "$disk-start" -printf '%b %p\n' 2>/dev/null >"$disk-now" || true
-              size=$(awk '{ s += $1 } END { print int(s / 2048) }' "$disk-now")
-              echo "$(date +%T) $size MiB"
-              if [ "$size" -gt "$max" ]; then max=$size; mv "$disk-now" "$disk-max"; fi
-              sleep 2
-            done >"$disk-timeline" 2>&1
-          ) &
-          sampler=$!
-          report() {
-            kill "$sampler" || true
-            echo "== on disk over time"; uniq -f 1 "$disk-timeline"
-            echo "== directories at the peak (MiB)"
-            awk '{ n = split($2, d, "/"); p = ""; for (i = 2; i < n && i <= 5; i++) { p = p "/" d[i]; s[p] += $1 } }
-              END { for (p in s) printf "%d %s\n", s[p] / 2048, p }' "$disk-max" | sort -rn | head -n 40
-            echo "== files at the peak (512 byte blocks)"; sort -rn "$disk-max" | head -n 40
-          }
-          trap report EXIT
           release-plz release-pr --forge gitea
         working-directory: repo
         env:
