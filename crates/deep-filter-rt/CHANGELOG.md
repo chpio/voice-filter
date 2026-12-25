@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+### Fixes
+
+* update rust crate itertools to 0.16
+
 ## 0.2.0
 
 ### Features
