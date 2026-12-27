@@ -28,7 +28,7 @@ fn click_filter(tray: &mut Tray) {
     let MenuItem::Checkmark(item) = &menu[0] else {
         panic!("the first entry switches the filter: {menu:?}");
     };
-    (item.activate)(tray);
+    (item.activate)(tray, None);
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn the_menu_switches_the_echo_cancellation_and_keeps_it() {
         };
         assert_eq!(item.label, tr("stage-echo"));
         assert_eq!(item.checked, echo.load(Ordering::Relaxed));
-        (item.activate)(tray);
+        (item.activate)(tray, None);
     };
     click(&mut tray);
     assert!(!echo.load(Ordering::Relaxed));
@@ -126,7 +126,7 @@ fn the_menu_switches_listen_through_the_control_interface() {
         assert_eq!(item.checked, listening.load(Ordering::Relaxed));
         // the filter being off doesn't matter, Listen plays what apps get
         assert!(item.enabled);
-        (item.activate)(tray);
+        (item.activate)(tray, None);
     };
     tray.enabled.store(false, Ordering::Relaxed);
     click(&mut tray);

@@ -74,7 +74,7 @@ pub struct Service {
     /// Sends a [`Control`] to the PipeWire loop.
     pub send: Box<dyn Fn(Control) -> Result<()> + Send + Sync>,
     /// Whether the output is played on the default output, see [`Control::SetListen`].
-    pub listening: bool,
+    pub listening: Arc<AtomicBool>,
     /// Whether `listening` is kept for the next runs.
     pub keep_listen: bool,
     /// The volume of Listen, in dB, see [`crate::volume`].
@@ -95,7 +95,7 @@ impl Service {
 
     /// Keeps whether Listen is on, if [`Self::keep_listen`], or forgets it.
     fn save_listen(&self) -> fdo::Result<()> {
-        self.save(|dir| settings::save_listen(dir, self.keep_listen.then_some(self.listening)))
+        self.save(|dir| settings::save_listen(dir, self.keep_listen.then_some(self.listen())))
     }
 
     /// Keeps the stages and parameters as they are now for the next runs.
@@ -185,13 +185,13 @@ impl Service {
     /// start, unless [`Self::keep_listen`] kept it on.
     #[zbus(property)]
     pub fn listen(&self) -> bool {
-        self.listening
+        self.listening.load(Ordering::Relaxed)
     }
 
     #[zbus(property)]
     pub fn set_listen(&mut self, on: bool) -> fdo::Result<()> {
         (self.send)(Control::SetListen(on)).map_err(failed)?;
-        self.listening = on;
+        self.listening.store(on, Ordering::Relaxed);
         (self.switched)();
         if self.keep_listen {
             self.save_listen()?;

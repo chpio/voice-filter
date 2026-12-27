@@ -13,7 +13,7 @@ use ::std::sync::atomic::{AtomicBool, Ordering};
 use ::anyhow::{Context as _, Result};
 use ::ksni::blocking::{Handle, TrayMethods as _};
 use ::ksni::menu::{CheckmarkItem, StandardItem};
-use ::ksni::{Category, MenuItem, OfflineReason, ToolTip};
+use ::ksni::{Category, Error, MenuItem, ToolTip};
 
 use crate::i18n::tr;
 use crate::param::Param;
@@ -37,7 +37,8 @@ pub const ICONS: [(&str, &str); 2] = [
     ),
 ];
 
-/// A setting the menu switches through someone else: reads it and sets it.
+/// A setting the menu switches through someone else: reads it and sets it. Both are called from
+/// the tray's callbacks, which run in the runtime of zbus: `::zbus::block_on` panics there.
 pub struct Toggle {
     pub get: Box<dyn Fn() -> bool + Send>,
     pub set: Box<dyn Fn(bool) + Send>,
@@ -100,10 +101,11 @@ impl Tray {
     }
 
     /// Starts the app (`app ui`), which brings its window to the front if it's open already. A
-    /// thread waits for it, so it doesn't stay behind as a zombie. With the activation token of the
-    /// click (see [`activation_token`]): without one, GNOME Shell only says "Voice Filter is ready"
-    /// instead of raising an open window, GApplication hands it on to the running instance.
-    fn open_app(&self) {
+    /// thread waits for it, so it doesn't stay behind as a zombie. With the XDG activation `token`
+    /// the tray's host gave with the click (`ksni` waits up to 20 ms for it): without one, GNOME
+    /// Shell only says "Voice Filter is ready" instead of raising an open window, GApplication
+    /// hands it on to the running instance.
+    fn open_app(&self, token: Option<String>) {
         let Some(app) = &self.app else {
             return;
         };
@@ -112,7 +114,7 @@ impl Tray {
         // never one the daemon was started with, it's used up
         command.env_remove("XDG_ACTIVATION_TOKEN");
         command.env_remove("DESKTOP_STARTUP_ID");
-        if let Some(token) = activation_token() {
+        if let Some(token) = token {
             command.env("XDG_ACTIVATION_TOKEN", &token);
             command.env("DESKTOP_STARTUP_ID", &token);
         }
@@ -125,19 +127,6 @@ impl Tray {
             Err(err) => eprintln!("Could not start {} ui: {err}", app.display()),
         }
     }
-}
-
-/// The XDG activation token the tray's host gave with the click, which lets the app raise its
-/// window on Wayland. GNOME Shell's AppIndicator extension sends it before the click itself,
-/// others may send it a little after it, so it's asked for a few times, up to 20 ms.
-fn activation_token() -> Option<String> {
-    for _ in 0..20 {
-        if let Some(token) = ::ksni::current_xdg_activation_token() {
-            return Some(token);
-        }
-        ::std::thread::sleep(::std::time::Duration::from_millis(1));
-    }
-    None
 }
 
 impl ::ksni::Tray for Tray {
@@ -170,8 +159,8 @@ impl ::ksni::Tray for Tray {
         }
     }
 
-    fn activate(&mut self, _x: i32, _y: i32) {
-        self.open_app();
+    fn activate(&mut self, _x: i32, _y: i32, xdg_token: Option<String>) {
+        self.open_app(xdg_token);
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
@@ -179,7 +168,7 @@ impl ::ksni::Tray for Tray {
             CheckmarkItem {
                 label: tr("tray-filter"),
                 checked: self.is_on(),
-                activate: Box::new(|tray: &mut Self| tray.set(!tray.is_on())),
+                activate: Box::new(|tray: &mut Self, _| tray.set(!tray.is_on())),
                 ..Default::default()
             }
             .into(),
@@ -191,7 +180,7 @@ impl ::ksni::Tray for Tray {
                     checked: echo.load(Ordering::Relaxed),
                     // its own switch, which counts while the filter is on
                     enabled: self.is_on(),
-                    activate: Box::new(|tray: &mut Self| {
+                    activate: Box::new(|tray: &mut Self, _| {
                         let on = tray.echo().is_some_and(|echo| echo.load(Ordering::Relaxed));
                         tray.set_echo(!on);
                     }),
@@ -205,7 +194,7 @@ impl ::ksni::Tray for Tray {
                 CheckmarkItem {
                     label: tr("listen"),
                     checked: (listen.get)(),
-                    activate: Box::new(|tray: &mut Self| {
+                    activate: Box::new(|tray: &mut Self, _| {
                         if let Some(listen) = &tray.listen {
                             (listen.set)(!(listen.get)());
                         }
@@ -220,7 +209,7 @@ impl ::ksni::Tray for Tray {
             menu.push(
                 StandardItem {
                     label: tr("tray-open"),
-                    activate: Box::new(|tray: &mut Self| tray.open_app()),
+                    activate: Box::new(|tray: &mut Self, token| tray.open_app(token)),
                     ..Default::default()
                 }
                 .into(),
@@ -229,12 +218,12 @@ impl ::ksni::Tray for Tray {
         menu
     }
 
-    fn watcher_offline(&self, reason: OfflineReason) -> bool {
+    fn tray_unavailable(&self, reason: Error) -> bool {
         match reason {
-            OfflineReason::No => eprintln!(
+            Error::NoWatcher | Error::NoHost => eprintln!(
                 "No tray to show the icon in; on GNOME it takes the AppIndicator extension"
             ),
-            reason => eprintln!("The icon left the tray: {reason:?}"),
+            reason => eprintln!("The icon left the tray: {reason}"),
         }
         // keeps running, the icon shows when a tray appears
         true

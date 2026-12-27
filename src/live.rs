@@ -80,6 +80,7 @@ fn show_tray(
     switches: Vec<(&'static str, Arc<AtomicBool>)>,
     params: Vec<(&'static str, Param)>,
     settings_dir: Option<PathBuf>,
+    listening: Arc<AtomicBool>,
     service: InterfaceRef<Service>,
 ) -> Option<Handle<Tray>> {
     let icons = tray::icons_dir(settings_dir.as_deref()).filter(|dir| {
@@ -94,13 +95,22 @@ fn show_tray(
     } else {
         None
     };
-    // Listen as the app switches it, so it starts its streams and keeps it the same way
-    let get = service.clone();
+    // Listen as the app switches it, so it starts its streams and keeps it the same way; from a
+    // thread of its own, as the tray's callbacks run in a `block_on` of zbus' runtime and a nested
+    // one panics
     let listen = Toggle {
-        get: Box::new(move || ::zbus::block_on(async { get.get().await.listen() })),
+        get: Box::new(move || listening.load(Ordering::Relaxed)),
         set: Box::new(move |on| {
-            let result = ::zbus::block_on(async { service.get_mut().await.set_listen(on) });
-            if let Err(err) = result {
+            let service = service.clone();
+            let spawned = ::std::thread::Builder::new()
+                .name("tray-listen".into())
+                .spawn(move || {
+                    let result = ::zbus::block_on(async { service.get_mut().await.set_listen(on) });
+                    if let Err(err) = result {
+                        eprintln!("Could not switch Listen: {err}");
+                    }
+                });
+            if let Err(err) = spawned {
                 eprintln!("Could not switch Listen: {err}");
             }
         }),
@@ -172,6 +182,7 @@ pub fn run(
         }
     }
     let listen_on = keep_listen == Some(true);
+    let listening = Arc::new(AtomicBool::new(listen_on));
     // set once the control interface runs
     let tray = Arc::new(OnceLock::<Handle<Tray>>::new());
     let tray_settings = (
@@ -187,9 +198,9 @@ pub fn run(
             let tray = tray.clone();
             move || {
                 if let Some(tray) = tray.get().cloned() {
-                    // reads the switches again, updates icon, tooltip and menu; not here, as a
-                    // click in the tray's own menu switches Listen through the control interface
-                    // and holds the tray until it's done, `update` would wait for it forever
+                    // reads the switches again, updates icon, tooltip and menu; not here, as this
+                    // runs in the `block_on` of the control interface and `update` is another one,
+                    // which would panic
                     let _ = ::std::thread::Builder::new()
                         .name("tray-update".into())
                         .spawn(move || tray.update(|_| ()));
@@ -214,13 +225,13 @@ pub fn run(
                 .send(control)
                 .map_err(|_| anyhow!("the PipeWire loop is gone"))
         }),
-        listening: listen_on,
+        listening: listening.clone(),
         keep_listen: keep_listen.is_some(),
         listen_volume: listen_volume.clone(),
         settings_dir,
     })?;
     let (enabled, switches, params, settings_dir) = tray_settings;
-    if let Some(handle) = show_tray(enabled, switches, params, settings_dir, service) {
+    if let Some(handle) = show_tray(enabled, switches, params, settings_dir, listening, service) {
         let _ = tray.set(handle);
     }
 

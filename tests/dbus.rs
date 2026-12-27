@@ -63,7 +63,7 @@ fn service_with(
             sent.lock().unwrap().push(control);
             Ok(())
         }),
-        listening: false,
+        listening: Arc::new(AtomicBool::new(false)),
         keep_listen: false,
         listen_volume: ::voice_filter::volume::param(),
         settings_dir,
