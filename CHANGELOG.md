@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.11
+
+### Fixes
+
+* update rust crate ksni to 0.4
+* update rust crate zbus to 6.9.0
+
+### Dependencies
+
+* update dependencies
+
 ## 0.1.10
 
 ### Dependencies
