@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.12
+
+### Dependencies
+
+* update dependencies
+
 ## 0.1.11
 
 ### Fixes
